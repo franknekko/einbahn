@@ -2,8 +2,17 @@
 # Builds dist/Einbahn.app on the Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Keep the builder's home folder out of the program, it would show up in error messages.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/einbahn" MACOSX_DEPLOYMENT_TARGET=12.0
 cargo test --release --lib
-cargo build --release
+# TARGETS="aarch64-apple-darwin x86_64-apple-darwin" builds one app for Apple and Intel chips.
+if [ -n "${TARGETS:-}" ]; then
+  mkdir -p target/release
+  for t in $TARGETS; do cargo build --release --target "$t"; done
+  for b in einbahn einbahn-cli; do lipo -create $(for t in $TARGETS; do echo "target/$t/release/$b"; done) -output "target/release/$b"; done
+else
+  cargo build --release
+fi
 A=dist/Einbahn.app; rm -rf "$A"; mkdir -p "$A/Contents/MacOS" "$A/Contents/Resources"
 cp target/release/einbahn target/release/einbahn-cli "$A/Contents/MacOS/"
 T=$(mktemp -d); I="$T/icon.iconset"; mkdir "$I"

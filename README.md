@@ -17,6 +17,12 @@ A small torrent app for the Mac, written in Rust. It **only downloads**, never s
 
 *The pictures show a test environment, and the IP address in them is an example.*
 
+## Install
+1. Download the `.dmg` file from [Releases](https://github.com/franknekko/einbahn/releases/latest). It runs on Apple and Intel chips, macOS 12 or newer.
+2. Open it and drag Einbahn into the Applications folder.
+3. The first time, macOS says it could not verify the app, because it is not registered with Apple. Click "Done", then open
+   System Settings > Privacy & Security, scroll down and click "Open Anyway". You only need to do this once.
+
 ## How to use it
 1. Turn on your VPN. Einbahn does not include one.
 2. Open `Einbahn.app` and drop a torrent file on it, or click to choose one.
@@ -31,6 +37,8 @@ You need a Mac with Rust and the Xcode Command Line Tools:
 bash mac/build.sh
 open dist/Einbahn.app
 ```
+
+`bash mac/dmg.sh` then packs it into a `.dmg` file. Every new version is built and published by GitHub itself (`.github/workflows/release.yml`).
 
 ## What is guaranteed
 - **0 bytes of files uploaded.** The program has no function that sends file content (`src/wire.rs`, `Out`), offers nothing and opens no port.

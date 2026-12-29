@@ -1,0 +1,47 @@
+# Builds the app and publishes a release for every new version number in Cargo.toml.
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  dmg:
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Is this version new?
+        id: version
+        run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); echo "v=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Build
+        if: steps.version.outputs.new == 'yes'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          TARGETS="aarch64-apple-darwin x86_64-apple-darwin" bash mac/build.sh
+          bash mac/dmg.sh
+      - name: Check
+        if: steps.version.outputs.new == 'yes'
+        run: |
+          hdiutil attach -readonly -mountpoint /tmp/dmg dist/Einbahn-*.dmg
+          ls -la /tmp/dmg; A=/tmp/dmg/Einbahn.app
+          codesign --verify --deep --strict --verbose=2 "$A"; codesign -dv "$A" 2>&1
+          test "$(plutil -extract CFBundleShortVersionString raw "$A/Contents/Info.plist")" = "${{ steps.version.outputs.v }}"
+          lipo "$A/Contents/MacOS/einbahn" -verify_arch arm64 x86_64
+          "$A/Contents/MacOS/einbahn-cli" status
+          for a in arm64 x86_64; do otool -arch $a -l "$A/Contents/MacOS/einbahn" | grep -A4 LC_BUILD_VERSION | grep minos; done
+          ! strings -a "$A/Contents/MacOS/einbahn" "$A/Contents/MacOS/einbahn-cli" | grep -m5 "/Users/"
+          "$A/Contents/MacOS/einbahn" & P=$!; sleep 8; kill -0 $P && echo "app starts"; kill $P
+          hdiutil detach /tmp/dmg; shasum -a 256 dist/*.dmg
+      - name: Publish
+        if: steps.version.outputs.new == 'yes'
+        run: |
+          V=${{ steps.version.outputs.v }}
+          printf '%s\n' "Download \`Einbahn-$V.dmg\`, open it and drag Einbahn into the Applications folder. Works on Apple and Intel chips, macOS 12 or newer." "" \
+            "On first launch macOS says it could not verify the app. Click \"Done\", then go to System Settings > Privacy & Security and click \"Open Anyway\"." "" \
+            "Einbahn needs a VPN that is already connected. It does not include one." "" \
+            "SHA-256: \`$(shasum -a 256 dist/Einbahn-$V.dmg | cut -d' ' -f1)\`" > notes.md
+          gh release create "v$V" "dist/Einbahn-$V.dmg" --target "$GITHUB_SHA" --title "Einbahn $V" --notes-file notes.md
