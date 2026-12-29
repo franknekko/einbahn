@@ -1,0 +1,36 @@
+[package]
+name = "einbahn"
+version = "0.7.0"
+edition = "2024"
+description = "Torrent-Client, der nur herunterlädt und ausschließlich durch den VPN-Tunnel spricht"
+license = "MIT"
+default-run = "einbahn"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bytes = "1"
+dirs = "6"
+eframe = "0.38"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+trash = "5"
+nix = { version = "0.31", features = ["net"] }
+parking_lot = "0.12"
+rand = "0.9"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+socket2 = { version = "0.6", features = ["all"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-util = "0.7"
+url = "2"
+webpki-roots = "1"
+
+[profile.release]
+lto = "thin"
+strip = true
