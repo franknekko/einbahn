@@ -1,8 +1,8 @@
 [package]
 name = "einbahn"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
-description = "Torrent-Client, der nur herunterlädt und ausschließlich durch den VPN-Tunnel spricht"
+description = "Torrent client that only downloads and talks only through the VPN tunnel"
 license = "MIT"
 default-run = "einbahn"
 
@@ -21,6 +21,7 @@ nix = { version = "0.31", features = ["net"] }
 parking_lot = "0.12"
 rand = "0.9"
 rfd = "0.18"
+sys-locale = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"

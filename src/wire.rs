@@ -1,4 +1,4 @@
-//! Peer-Protokoll. `Out` ist die vollständige Liste dessen, was an andere Teilnehmer gesendet werden kann.
+//! Peer protocol. `Out` is the complete list of what can be sent to other peers.
 use crate::bencode::{self, Value};
 use anyhow::{Result, bail, ensure};
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -7,8 +7,8 @@ pub const BLOCK: u32 = 16 * 1024;
 pub const EXT_PEX: u8 = 1;
 pub const EXT_META: u8 = 2;
 
-/// Absichtlich ohne `Piece`, `Bitfield`, `Have` und `Unchoke`: Inhalte zu senden ist nicht darstellbar,
-/// und wir bieten auch nie etwas an.
+/// Left out on purpose: `Piece`, `Bitfield`, `Have` and `Unchoke`. Sending content can't be expressed,
+/// and we never offer anything.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Out {
     KeepAlive,
@@ -57,7 +57,7 @@ pub enum In {
     Bitfield(Vec<u8>),
     Piece { piece: u32, begin: u32, data: Vec<u8> },
     Extended { id: u8, payload: Vec<u8> },
-    /// Anfragen anderer nach Daten und alles Unbekannte: wird verworfen.
+    /// Requests from others for data and everything unknown: discarded.
     Ignored,
 }
 
@@ -65,7 +65,7 @@ pub fn handshake(info_hash: &[u8; 20], peer_id: &[u8; 20]) -> [u8; 68] {
     let mut h = [0u8; 68];
     h[0] = 19;
     h[1..20].copy_from_slice(b"BitTorrent protocol");
-    h[25] = 0x10; // Erweiterungsprotokoll (für Magnet-Links)
+    h[25] = 0x10; // extension protocol (for magnet links)
     h[28..48].copy_from_slice(info_hash);
     h[48..].copy_from_slice(peer_id);
     h
@@ -76,7 +76,7 @@ pub async fn read_msg(r: &mut (impl AsyncRead + Unpin)) -> Result<In> {
     if len == 0 {
         return Ok(In::KeepAlive);
     }
-    ensure!(len <= 2 << 20, "Nachricht zu groß");
+    ensure!(len <= 2 << 20, "message too large");
     let mut b = vec![0; len];
     r.read_exact(&mut b).await?;
     let u32_at = |i: usize| u32::from_be_bytes(b[i..i + 4].try_into().unwrap());
@@ -87,7 +87,7 @@ pub async fn read_msg(r: &mut (impl AsyncRead + Unpin)) -> Result<In> {
         5 => In::Bitfield(b.split_off(1)),
         7 if len > 9 => In::Piece { piece: u32_at(1), begin: u32_at(5), data: b.split_off(9) },
         20 if len > 2 => In::Extended { id: b[1], payload: b.split_off(2) },
-        4 | 7 | 20 => bail!("beschädigte Nachricht"),
+        4 | 7 | 20 => bail!("damaged message"),
         _ => In::Ignored,
     })
 }
@@ -97,7 +97,7 @@ mod tests {
     use super::*;
     #[test]
     fn nothing_we_can_send_is_an_offer_or_content() {
-        // Neue Varianten lassen dieses match nicht mehr kompilieren: dann hier bewusst entscheiden.
+        // New variants break this match at compile time: decide here deliberately.
         let all = [Out::KeepAlive, Out::Interested, Out::Request { piece: 1, begin: 0, len: BLOCK }, Out::ExtHandshake, Out::MetaRequest { ext_id: 3, piece: 0 }];
         for m in all {
             match m {

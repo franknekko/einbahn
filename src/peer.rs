@@ -1,4 +1,4 @@
-//! Eine Verbindung zu einem anderen Teilnehmer. Wir fragen nur an und nehmen entgegen.
+//! One connection to another peer. We only request and receive.
 use crate::bencode::{self, Value};
 use crate::meta::{Meta, sha1};
 use crate::torrent::{Block, Loaded, Torrent};
@@ -22,7 +22,7 @@ struct Peer {
     t: Arc<Torrent>,
     addr: SocketAddrV4,
     has: HashSet<u32>,
-    /// Erst wenn die Stückzahl bekannt ist, zählen wir mit, wie verbreitet ein Stück ist.
+    /// We count how common a piece is only once the number of pieces is known.
     counted: bool,
     asked: HashSet<Block>,
     got: u64,
@@ -52,12 +52,12 @@ impl Peer {
         let mut h = [0u8; 68];
         timeout(Duration::from_secs(10), s.read_exact(&mut h)).await??;
         self.t.network_works();
-        ensure!(h[..20] == hello[..20] && h[28..48] == self.t.info_hash, "falscher Torrent");
-        ensure!(h[48..] != *peer_id, "Verbindung zu uns selbst");
+        ensure!(h[..20] == hello[..20] && h[28..48] == self.t.info_hash, "wrong torrent");
+        ensure!(h[48..] != *peer_id, "connected to ourselves");
 
         let (r, mut w) = s.into_split();
         let (tx, mut rx) = mpsc::channel(64);
-        let mut reader = JoinSet::new(); // endet mit dieser Verbindung
+        let mut reader = JoinSet::new(); // ends with this connection
         reader.spawn(async move {
             let mut r = BufReader::with_capacity(64 * 1024, r);
             while let Ok(m) = wire::read_msg(&mut r).await {
@@ -106,13 +106,13 @@ impl Peer {
                 last_sent = Instant::now();
             }
             let msg = tokio::select! {
-                m = rx.recv() => m.context("Verbindung beendet")?,
+                m = rx.recv() => m.context("connection closed")?,
                 _ = tick.tick() => {
-                    ensure!(last_msg.elapsed() < Duration::from_secs(150), "Gegenseite schweigt");
-                    ensure!(self.asked.is_empty() || last_block.elapsed() < Duration::from_secs(30), "Gegenseite liefert nicht");
-                    ensure!(!self.t.banned(self.addr), "gesperrt");
+                    ensure!(last_msg.elapsed() < Duration::from_secs(150), "peer is silent");
+                    ensure!(self.asked.is_empty() || last_block.elapsed() < Duration::from_secs(30), "peer does not deliver");
+                    ensure!(!self.t.banned(self.addr), "banned");
                     if last_useful.elapsed() > Duration::from_secs(180) && self.t.full() {
-                        bail!("Platz machen für andere");
+                        bail!("making room for others");
                     }
                     if last_sent.elapsed() > Duration::from_secs(100) {
                         send.push(Out::KeepAlive);
@@ -121,7 +121,7 @@ impl Peer {
                         interested = true;
                         send.push(Out::Interested);
                     }
-                    // So viele Anfragen offen halten, dass rund drei Sekunden Daten unterwegs sind.
+                    // Keep enough requests open for about three seconds of data in flight.
                     let rate = window.1 as f64 / window.0.elapsed().as_secs_f64().max(0.5);
                     if window.0.elapsed() > Duration::from_secs(2) {
                         window = (Instant::now(), 0);
@@ -150,7 +150,7 @@ impl Peer {
                 }
                 In::Piece { piece, begin, data } => {
                     let b = Block { piece, begin, len: data.len() as u32 };
-                    // Nur annehmen, was wir genau so angefragt haben.
+                    // Accept only what we asked for, exactly.
                     if self.asked.remove(&b)
                         && let Some(l) = &loaded
                     {
@@ -178,11 +178,11 @@ impl Peer {
                             let start = piece as usize * META_BLOCK;
                             let end = buf.len().min(start + META_BLOCK);
                             let d = &payload[used..];
-                            ensure!(d.len() == end - start, "falsche Metadaten");
+                            ensure!(d.len() == end - start, "wrong metadata");
                             buf[start..end].copy_from_slice(d);
                             if missing.is_empty() {
                                 let (_, buf, _) = meta_in.take().unwrap();
-                                ensure!(sha1(&buf) == self.t.info_hash && Meta::from_info(&buf).is_ok(), "falsche Metadaten");
+                                ensure!(sha1(&buf) == self.t.info_hash && Meta::from_info(&buf).is_ok(), "wrong metadata");
                                 let _ = meta_tx.try_send(buf);
                             }
                         }

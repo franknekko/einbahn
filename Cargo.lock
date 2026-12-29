@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "einbahn"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -990,6 +990,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "socket2",
+ "sys-locale",
  "tokio",
  "tokio-rustls",
  "tokio-util",

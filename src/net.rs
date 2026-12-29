@@ -1,4 +1,4 @@
-//! DNS und HTTP(S) im Tunnel.
+//! DNS and HTTP(S) inside the tunnel.
 use crate::vpn::Tunnel;
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine as _;
@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use tokio_rustls::{TlsConnector, rustls};
 use url::Url;
 
-/// Eigene DNS-Abfragen durch den Tunnel. Der DNS-Dienst des Systems wird nie benutzt, er könnte am VPN vorbei fragen.
+/// Our own DNS queries through the tunnel. The system resolver is never used, it could ask outside the VPN.
 const DNS: [Ipv4Addr; 2] = [Ipv4Addr::new(9, 9, 9, 9), Ipv4Addr::new(1, 1, 1, 1)];
 
 pub async fn resolve(tun: &Arc<Tunnel>, host: &str) -> Result<Ipv4Addr> {
@@ -47,18 +47,18 @@ pub async fn resolve(tun: &Arc<Tunnel>, host: &str) -> Result<Ipv4Addr> {
                 return Ok(remember(ip));
             }
         }
-    // Manche VPNs sperren fremdes DNS, dann verschlüsselt über HTTPS (ebenfalls durch den Tunnel).
+    // Some VPNs block foreign DNS; then use encrypted DNS over HTTPS (also through the tunnel).
     let q = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(dns_query(0, host)?);
     let d = Box::pin(http_get(tun, &format!("https://1.1.1.1/dns-query?dns={q}"))).await;
-    let ip = d.ok().and_then(|d| dns_answer(&d)).with_context(|| format!("{host} nicht gefunden"))?;
+    let ip = d.ok().and_then(|d| dns_answer(&d)).with_context(|| format!("{host} not found"))?;
     Ok(remember(ip))
 }
 
 fn dns_query(id: u16, host: &str) -> Result<Vec<u8>> {
     let mut q = id.to_be_bytes().to_vec();
-    q.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]); // rekursiv, eine Frage
+    q.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]); // recursive, one question
     for label in host.trim_end_matches('.').split('.') {
-        ensure!((1..=63).contains(&label.len()), "ungültiger Hostname");
+        ensure!((1..=63).contains(&label.len()), "invalid host name");
         q.push(label.len() as u8);
         q.extend(label.bytes());
     }
@@ -91,7 +91,7 @@ fn dns_answer(d: &[u8]) -> Option<Ipv4Addr> {
     None
 }
 
-#[allow(deprecated)] // nur ein Hinweis auf Post-Quanten-Verfahren
+#[allow(deprecated)] // only a hint about post-quantum algorithms
 static TLS: LazyLock<TlsConnector> = LazyLock::new(|| {
     let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
     let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -106,8 +106,8 @@ pub async fn http_get(tun: &Arc<Tunnel>, url: &str) -> Result<Vec<u8>> {
     timeout(Duration::from_secs(30), async {
         let mut url = Url::parse(url)?;
         for _ in 0..4 {
-            let host = url.host_str().context("URL ohne Host")?.to_owned();
-            let port = url.port_or_known_default().context("URL ohne Port")?;
+            let host = url.host_str().context("URL without host")?.to_owned();
+            let port = url.port_or_known_default().context("URL without port")?;
             let ip = resolve(tun, &host).await?;
             let tcp = tun.connect(SocketAddrV4::new(ip, port)).await?;
             let (body, redirect) = match url.scheme() {
@@ -116,17 +116,17 @@ pub async fn http_get(tun: &Arc<Tunnel>, url: &str) -> Result<Vec<u8>> {
                     let name = rustls::pki_types::ServerName::try_from(host.clone())?;
                     get(TLS.connect(name, tcp).await?, &url, &host).await?
                 }
-                s => bail!("{s} wird nicht unterstützt"),
+                s => bail!("{s} is not supported"),
             };
             match redirect {
                 Some(r) => url = url.join(&r)?,
                 None => return Ok(body),
             }
         }
-        bail!("zu viele Weiterleitungen")
+        bail!("too many redirects")
     })
     .await
-    .context("Zeitüberschreitung")?
+    .context("timed out")?
 }
 
 async fn get(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, url: &Url, host: &str) -> Result<(Vec<u8>, Option<String>)> {
@@ -141,7 +141,7 @@ async fn get(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, url: &Url
     let res = tx.send_request(req).await?;
     let status = res.status();
     let result = if status.is_redirection() {
-        let to = res.headers().get(header::LOCATION).context("Weiterleitung ohne Ziel")?.to_str()?;
+        let to = res.headers().get(header::LOCATION).context("redirect without target")?.to_str()?;
         Ok((vec![], Some(to.to_owned())))
     } else if status.is_success() {
         let body = Limited::new(res.into_body(), 4 << 20).collect().await.map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -159,12 +159,12 @@ mod tests {
     #[test]
     fn dns_roundtrip_with_cname_and_compression() {
         let mut d = dns_query(7, "a.example").unwrap();
-        d[7] = 2; // zwei Antworten: CNAME, dann A
+        d[7] = 2; // two answers: CNAME, then A
         d.extend([0xc0, 12, 0, 5, 0, 1, 0, 0, 0, 9, 0, 2, 0xc0, 12]);
         d.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 1, 2, 3, 4]);
         assert_eq!(dns_answer(&d), Some(Ipv4Addr::new(1, 2, 3, 4)));
         for n in 0..d.len() {
-            dns_answer(&d[..n]); // abgeschnittene Antworten dürfen nicht abstürzen
+            dns_answer(&d[..n]); // truncated answers must not crash
         }
     }
 }

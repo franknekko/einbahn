@@ -26,7 +26,7 @@ pub struct Announce {
     pub key: u32,
 }
 
-/// Tracker verlangen eine Portangabe. Wir nehmen keine Verbindungen an, der Port ist nie offen.
+/// Trackers require a port. We accept no connections, the port is never open.
 const PORT: u16 = 6881;
 
 pub fn compact(b: &[u8]) -> Vec<SocketAddrV4> {
@@ -36,13 +36,13 @@ pub fn compact(b: &[u8]) -> Vec<SocketAddrV4> {
         .collect()
 }
 
-/// Meldet uns an und liefert (Sekunden bis zur nächsten Meldung, Teilnehmer).
+/// Announces us and returns (seconds until the next announce, peers).
 pub async fn announce(tun: &Arc<Tunnel>, url: &str, a: &Announce) -> Result<(u64, Vec<SocketAddrV4>)> {
     let u = Url::parse(url)?;
     match u.scheme() {
         "udp" => udp(tun, &u, a).await,
         "http" | "https" => http(tun, u, a).await,
-        s => bail!("{s} wird nicht unterstützt"),
+        s => bail!("{s} is not supported"),
     }
 }
 
@@ -79,8 +79,8 @@ async fn http(tun: &Arc<Tunnel>, mut u: Url, a: &Announce) -> Result<(u64, Vec<S
 }
 
 async fn udp(tun: &Arc<Tunnel>, u: &Url, a: &Announce) -> Result<(u64, Vec<SocketAddrV4>)> {
-    let ip = resolve(tun, u.host_str().context("Tracker ohne Host")?).await?;
-    let to = SocketAddrV4::new(ip, u.port().context("Tracker ohne Port")?);
+    let ip = resolve(tun, u.host_str().context("tracker without host")?).await?;
+    let to = SocketAddrV4::new(ip, u.port().context("tracker without port")?);
     let sock = tun.udp()?;
     let call = async |head: &[u8], action: u32, tail: &[u8]| -> Result<Vec<u8>> {
         for wait in [5, 10, 15] {
@@ -100,22 +100,22 @@ async fn udp(tun: &Arc<Tunnel>, u: &Url, a: &Announce) -> Result<(u64, Vec<Socke
                 return Ok(d[8..].to_vec());
             }
         }
-        bail!("Tracker antwortet nicht")
+        bail!("tracker does not answer")
     };
     let conn = call(&0x41727101980u64.to_be_bytes(), 0, &[]).await?;
-    ensure!(conn.len() >= 8, "Tracker-Antwort zu kurz");
+    ensure!(conn.len() >= 8, "tracker reply too short");
     let mut t = Vec::new();
     t.extend(a.info_hash);
     t.extend(a.peer_id);
     t.extend(a.downloaded.to_be_bytes());
     t.extend(a.left.to_be_bytes());
-    t.extend(0u64.to_be_bytes()); // hochgeladen
+    t.extend(0u64.to_be_bytes()); // uploaded
     t.extend((a.event as u32).to_be_bytes());
-    t.extend([0; 4]); // IP: vom Tracker aus dem Absender bestimmt, also die VPN-Adresse
+    t.extend([0; 4]); // IP: taken by the tracker from the sender, so it is the VPN address
     t.extend(a.key.to_be_bytes());
     t.extend(200u32.to_be_bytes());
     t.extend(PORT.to_be_bytes());
     let r = call(&conn[..8], 1, &t).await?;
-    ensure!(r.len() >= 12, "Tracker-Antwort zu kurz");
+    ensure!(r.len() >= 12, "tracker reply too short");
     Ok((u32::from_be_bytes(r[..4].try_into().unwrap()) as u64, compact(&r[12..])))
 }

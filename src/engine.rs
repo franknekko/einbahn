@@ -1,4 +1,5 @@
-//! Verwaltet die Liste der Torrents und den gespeicherten Zustand.
+//! Manages the list of torrents and the saved state.
+use crate::lang::{german, t};
 use crate::dht::Dht;
 use crate::meta::{Meta, Source, hex};
 use crate::net::http_get;
@@ -47,7 +48,7 @@ pub struct Engine {
     exit: Arc<Mutex<Option<Exit>>>,
 }
 
-/// So sehen uns andere: Adresse und, falls bekannt, das Land als zweistelliges Kürzel.
+/// How others see us: the address and, if known, the two-letter country code.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Exit {
     pub ip: String,
@@ -58,7 +59,7 @@ impl Exit {
     fn parse(text: &str) -> Option<Exit> {
         let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('='));
         let ip: std::net::IpAddr = get("ip")?.trim().parse().ok()?;
-        // XX heißt unbekannt, T1 ist Tor
+        // XX means unknown, T1 is Tor
         let country = get("loc").filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()) && *c != "XX");
         Some(Exit { ip: ip.to_string(), country: country.map(Into::into) })
     }
@@ -76,7 +77,7 @@ pub struct Row {
 
 static META_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Legt nach einem Magnet-Link die Metadaten ab, damit sie nach einem Neustart nicht neu gesucht werden.
+/// Stores the metadata found through a magnet link, so it isn't searched again after a restart.
 pub(crate) fn save_metadata(t: &Torrent) {
     if let (Some(dir), Some(d)) = (META_DIR.get(), t.source.lock().to_torrent()) {
         let _ = write_atomic(&dir.join(hex(&t.info_hash) + ".torrent"), &d);
@@ -90,10 +91,10 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 }
 
 impl Engine {
-    /// Muss innerhalb einer Tokio-Laufzeit aufgerufen werden.
+    /// Must be called inside a Tokio runtime.
     pub fn start(data: PathBuf, default_folder: PathBuf, dht_nodes: Vec<SocketAddrV4>) -> Result<Arc<Engine>> {
         let meta_dir = data.join("torrents");
-        fs::create_dir_all(&meta_dir).context("Datenordner kann nicht angelegt werden")?;
+        fs::create_dir_all(&meta_dir).context(t("Datenordner kann nicht angelegt werden", "Can't create the data folder"))?;
         let _ = META_DIR.set(meta_dir);
         let saved: Saved = fs::read(data.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let e = Arc::new(Engine {
@@ -120,8 +121,8 @@ impl Engine {
         Ok(e)
     }
 
-    /// Fragt durch den Tunnel, welche Adresse andere von uns sehen. Regelmäßig, denn ClearVPN kann den Server
-    /// wechseln, ohne dass sich der Tunnel erkennbar ändert.
+    /// Asks through the tunnel which address others see. Done regularly, because a VPN app can switch
+    /// servers without a visible change of the tunnel.
     fn watch_exit(&self) {
         let (mut vpn, slot) = (self.vpn.clone(), self.exit.clone());
         self.rt.spawn(async move {
@@ -177,11 +178,11 @@ impl Engine {
     pub fn add_magnet(self: &Arc<Self>, link: &str) -> Result<()> {
         self.add(Source::from_magnet(link)?, HashSet::new())
     }
-    /// `skip`: Positionen der Dateien, die nicht geladen werden sollen.
+    /// `skip`: positions of the files that should not be downloaded.
     pub fn add(self: &Arc<Self>, src: Source, skip: HashSet<usize>) -> Result<()> {
         let mut list = self.torrents.lock();
         if list.iter().any(|t| t.info_hash == src.info_hash) {
-            bail!("Dieser Torrent ist schon in der Liste");
+            bail!(t("Dieser Torrent ist schon in der Liste", "This torrent is already in the list"));
         }
         let t = Arc::new(Torrent::new(src, self.folder(), skip));
         save_metadata(&t);
@@ -202,7 +203,7 @@ impl Engine {
         self.rt.spawn(async move {
             run.await;
             if let Some(e) = me.upgrade() {
-                e.save(); // fertig geladen: für den nächsten Start merken
+                e.save(); // finished: remember for the next start
             }
         });
     }
@@ -212,7 +213,7 @@ impl Engine {
         t.set_phase(Phase::Paused);
         self.save();
     }
-    /// Entfernt nur den Eintrag. Geladene Dateien bleiben liegen.
+    /// Removes only the entry. Downloaded files stay where they are.
     pub fn remove(&self, t: &Arc<Torrent>) {
         t.stop.lock().cancel();
         self.torrents.lock().retain(|x| !Arc::ptr_eq(x, t));
@@ -224,7 +225,7 @@ impl Engine {
         self.torrents.lock().iter().any(|t| t.info_hash == src.info_hash)
     }
 
-    /// Entfernt den Eintrag und legt seine Dateien in den Papierkorb. Fremdes im selben Ordner bleibt liegen.
+    /// Removes the entry and moves its files to the Trash. Other files in the same folder stay.
     pub fn trash(&self, t: &Arc<Torrent>) -> Result<()> {
         t.stop.lock().cancel();
         let targets = t.source.lock().meta.as_ref().map_or(vec![], |m| own_paths(&t.dir, m, &t.skip));
@@ -237,7 +238,7 @@ impl Engine {
                 if *t.phase.lock() != Phase::Done {
                     t.set_phase(Phase::Paused);
                 }
-                return Err(e).context("Konnte die Dateien nicht in den Papierkorb legen");
+                return Err(e).context(crate::lang::t("Konnte die Dateien nicht in den Papierkorb legen", "Couldn't move the files to the Trash"));
             }
         }
         self.remove(t);
@@ -279,7 +280,7 @@ impl Engine {
     }
 }
 
-/// Der ganze Ordner, wenn nur unsere Dateien darin liegen, sonst genau unsere Dateien.
+/// The whole folder if it holds only our files, otherwise exactly our files.
 fn own_paths(dir: &Path, m: &Meta, skip: &HashSet<usize>) -> Vec<PathBuf> {
     let ours: HashSet<PathBuf> = m.files.iter().enumerate().filter(|(i, f)| !f.pad && !skip.contains(i)).map(|(_, f)| dir.join(&f.path)).filter(|p| p.is_file()).collect();
     fn only(p: &Path, ours: &HashSet<PathBuf>) -> bool {
@@ -299,10 +300,10 @@ fn own_paths(dir: &Path, m: &Meta, skip: &HashSet<usize>) -> Vec<PathBuf> {
 }
 
 pub fn read_torrent(path: &Path) -> Result<Source> {
-    if fs::metadata(path).context("Datei nicht lesbar")?.len() > 64 << 20 {
-        bail!("Das ist keine Torrent-Datei");
+    if fs::metadata(path).context(t("Datei nicht lesbar", "Can't read the file"))?.len() > 64 << 20 {
+        bail!(t("Das ist keine Torrent-Datei", "This is not a torrent file"));
     }
-    Source::from_torrent(&fs::read(path).context("Datei nicht lesbar")?)
+    Source::from_torrent(&fs::read(path).context(t("Datei nicht lesbar", "Can't read the file"))?)
 }
 
 pub fn human(b: u64) -> String {
@@ -312,7 +313,7 @@ pub fn human(b: u64) -> String {
         u += 1;
     }
     let s = if u == 0 { format!("{b}") } else { format!("{v:.1}") };
-    format!("{} {}", s.replace('.', ","), ["B", "KB", "MB", "GB", "TB"][u])
+    format!("{} {}", if german() { s.replace('.', ",") } else { s }, ["B", "KB", "MB", "GB", "TB"][u])
 }
 
 #[cfg(test)]
@@ -322,14 +323,14 @@ mod tests {
     fn trash_spares_foreign_files() {
         let raw = b"d5:filesld6:lengthi3e4:pathl1:aeed6:lengthi3e4:pathl1:beee4:name1:x12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaae";
         let m = Meta::from_info(raw).unwrap();
-        let d = std::env::temp_dir().join(format!("einbahn-korb-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("einbahn-trash-{}", std::process::id()));
         fs::create_dir_all(d.join("x")).unwrap();
         assert!(own_paths(&d, &m, &HashSet::new()).is_empty());
         fs::write(d.join("x/a"), "aaa").unwrap();
         fs::write(d.join("x/b"), "bbb").unwrap();
         assert_eq!(own_paths(&d, &m, &HashSet::new()), [d.join("x")]);
         assert_eq!(own_paths(&d, &m, &HashSet::from([1])), [d.join("x/a")]);
-        fs::write(d.join("x/fremd"), "?").unwrap();
+        fs::write(d.join("x/other"), "?").unwrap();
         assert_eq!(own_paths(&d, &m, &HashSet::new()).len(), 2);
         fs::remove_dir_all(d).unwrap();
     }

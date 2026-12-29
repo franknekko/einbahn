@@ -1,5 +1,5 @@
-//! Kommandozeile: `einbahn-cli status` oder `einbahn-cli <Magnet|Datei.torrent> <Zielordner> [DHT-Knoten …] [nur=0,3]`
-//! `nur=` lädt nur die Dateien an diesen Positionen.
+//! Command line: `einbahn-cli status` or `einbahn-cli <magnet|file.torrent> <folder> [DHT nodes …] [only=0,3]`
+//! `only=` downloads only the files at these positions.
 use anyhow::{Context, Result, bail};
 use einbahn::engine::{Engine, human};
 use einbahn::meta::Source;
@@ -14,21 +14,21 @@ async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["status"] {
         let Some(i) = vpn::detect() else {
-            println!("Kein VPN aktiv. Einbahn würde jetzt nichts laden.");
+            println!("No VPN active. Einbahn would not download anything now.");
             return Ok(());
         };
         vpn::self_test(&i)?;
-        println!("VPN aktiv über {} ({}), feste Bindung funktioniert.", i.name, i.ip);
+        println!("VPN active on {} ({}), binding works.", i.name, i.ip);
         return Ok(());
     }
-    let [src, dir, nodes @ ..] = args.as_slice() else { bail!("Aufruf: einbahn-cli status | <Magnet|Datei> <Zielordner>") };
+    let [src, dir, nodes @ ..] = args.as_slice() else { bail!("Usage: einbahn-cli status | <magnet|file> <folder>") };
     let dir = std::path::absolute(dir)?;
-    let (only, nodes): (Vec<_>, Vec<_>) = nodes.iter().partition(|a| a.starts_with("nur="));
+    let (only, nodes): (Vec<_>, Vec<_>) = nodes.iter().partition(|a| a.starts_with("only="));
     let nodes = nodes.iter().map(|n| n.parse()).collect::<Result<_, _>>()?;
     let e = Engine::start(dir.join(".einbahn"), dir.clone(), nodes)?;
     if e.rows().is_empty() {
         if let Some(only) = only.first() {
-            let keep = only[4..].split(',').map(|n| n.parse()).collect::<Result<Vec<usize>, _>>()?;
+            let keep = only[5..].split(',').map(|n| n.parse()).collect::<Result<Vec<usize>, _>>()?;
             let s = Source::from_torrent(&std::fs::read(src)?)?;
             let n = s.meta.as_ref().map_or(0, |m| m.files.len());
             e.add(s, (0..n).filter(|i| !keep.contains(i)).collect())?
@@ -36,15 +36,15 @@ async fn main() -> Result<()> {
     }
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let row = e.rows().pop().context("kein Torrent")?;
+        let row = e.rows().pop().context("no torrent")?;
         println!(
-            "{:?} {} von {} · {}/s · {} Teilnehmer · IP {} · Inhalte hochgeladen 0 B · Steuerdaten {}",
+            "{:?} {} of {} · {}/s · {} peers · IP {} · control data sent {}",
             row.phase, human(row.have), human(row.total), human(row.speed), row.peers,
             e.exit().map_or("?".into(), |x| format!("{} {}", x.ip, x.country.unwrap_or_default())), human(row.torrent.control_sent.load(Relaxed))
         );
         match row.phase {
             Phase::Done => {
-                tokio::time::sleep(Duration::from_secs(2)).await; // Abmeldung beim Tracker
+                tokio::time::sleep(Duration::from_secs(2)).await; // say goodbye to the tracker
                 e.save();
                 return Ok(());
             }

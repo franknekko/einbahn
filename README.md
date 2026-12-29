@@ -1,52 +1,53 @@
-<p align="center"><img src="docs/titel.png" alt="Einbahn: drei Fenster mit Sanduhr, ohne VPN, beim Laden und fertig"></p>
+<p align="center"><img src="docs/title.png" alt="Einbahn: three windows with an hourglass, without VPN, downloading and done"></p>
 
 # Einbahn
 
-Kleine Torrent-App für den Mac, geschrieben in Rust. Sie **lädt nur herunter**, sendet nie Dateiinhalte und spricht **nur durch ein VPN**.
+A small torrent app for the Mac, written in Rust. It **only downloads**, never sends any file content, and talks **only through a VPN**. "Einbahn" is German for "one way".
 
-- **Sanduhr statt Zahlenwüste:** Der Sand zeigt den Fortschritt, die helle Linie darin die Geschwindigkeit, darunter steht die Restzeit.
-- **VPN immer im Blick:** Der Lichtring ist grün mit sichtbarer IP-Adresse, Land und Flagge. Ohne VPN ist er rot und alles hält an.
-- **Läuft von selbst weiter,** sobald das VPN wieder da ist.
-- **Passender VPN-Knopf:** öffnet die installierte VPN-App, bei mehreren mit Auswahl.
-- **Dateien auswählen:** Bei Torrents mit mehreren Dateien entscheidest du vorher, was geladen wird.
+- **An hourglass instead of numbers:** the sand shows the progress, the bright line in it shows the speed, and the remaining time is below.
+- **VPN always in sight:** the ring of light is green and shows your visible IP address, country and flag. Without a VPN it turns red and everything stops.
+- **Resumes on its own** as soon as the VPN is back.
+- **The right VPN button:** opens the VPN app you have installed, with a choice if there are several.
+- **Choose your files:** if a torrent has several files, you decide beforehand what to download.
+- **English and German:** follows the language of your Mac.
 
-<p align="center"><img src="docs/drehen.gif" width="320" alt="Die Sanduhr dreht sich beim Start eines Downloads"></p>
+<p align="center"><img src="docs/flip.gif" width="320" alt="The hourglass flips when a download starts"></p>
 
-![Die vier Zustände: bereit, lädt, kein VPN, fertig](docs/zustaende.png)
+![The four states: ready, downloading, no VPN, done](docs/states.png)
 
-*Die Bilder zeigen eine Testumgebung, die IP-Adresse darin ist ein Beispiel.*
+*The pictures show a test environment, and the IP address in them is an example.*
 
-## Benutzen
-1. VPN einschalten. Einbahn bringt kein eigenes VPN mit.
-2. `Einbahn.app` öffnen und eine Torrent-Datei hineinziehen oder anklicken und auswählen.
-3. Fertige Dateien liegen im Ordner „Downloads“. Den Ordner kannst du unten rechts ändern.
+## How to use it
+1. Turn on your VPN. Einbahn does not include one.
+2. Open `Einbahn.app` and drop a torrent file on it, or click to choose one.
+3. Finished files are in your Downloads folder. You can change the folder at the bottom right.
 
-Lade nur Inhalte, die du laden darfst.
+Only download content you are allowed to download.
 
-## Bauen
-Du brauchst einen Mac mit Rust und den Xcode Command Line Tools:
+## Build it
+You need a Mac with Rust and the Xcode Command Line Tools:
 
 ```sh
-bash mac/bauen.sh
+bash mac/build.sh
 open dist/Einbahn.app
 ```
 
-## Was garantiert ist
-- **0 Byte Dateien hochgeladen.** Das Programm hat keine Funktion, die Datei-Inhalte sendet (`src/wire.rs`, `Out`), bietet
-  nichts an und öffnet keinen Port. Anfragen („schick mir Stück 5“) gehen technisch bedingt raus, rund 0,1 % der Downloadmenge.
-- **Nichts am VPN vorbei.** Jeder Socket wird an das Tunnel-Interface gebunden (`src/vpn.rs`). Ohne Tunnel gibt es keine Verbindung,
-  auch keine DNS-Abfrage. IPv6 wird nicht benutzt.
+## What is guaranteed
+- **0 bytes of files uploaded.** The program has no function that sends file content (`src/wire.rs`, `Out`), offers nothing and opens no port.
+  Requests ("send me piece 5") have to go out for technical reasons, about 0.1 % of the download size.
+- **Nothing outside the VPN.** Every socket is bound to the tunnel interface (`src/vpn.rs`). Without a tunnel there is no connection,
+  not even a DNS query. IPv6 is not used.
 
-## Was nicht geht
-- Der VPN-Anbieter kennt die echte IP-Adresse. Andere Torrent-Nutzer und Tracker sehen nur die des VPNs.
-- Weil nichts zurückgegeben wird, sind Torrents mit wenigen vollständigen Anbietern langsam. Private Tracker sperren so etwas.
-- Nur Teilnehmer mit normalen TCP-Verbindungen (kein uTP, keine erzwungene Protokoll-Verschlüsselung, keine reinen v2-Torrents).
+## What it can't do
+- Your VPN provider knows your real IP address. Other torrent users and trackers only see the address of the VPN.
+- Because nothing is given back, torrents with few complete sources are slow. Private trackers ban this.
+- It only connects to peers over plain TCP (no uTP, no forced protocol encryption, no pure v2 torrents).
 
-## Prüfen
-`cargo test --lib` und, auf Linux als root mit python3-libtorrent, tcpdump und strace, `tests/netz/pruefen.sh`:
-echter Schwarm in einem abgeschotteten Netz, VPN-Abbruch mitten im Download, Mitschnitt aller Pakete.
+## Tests
+Run `cargo test --lib`. On Linux, as root and with python3-libtorrent, tcpdump and strace, also run `tests/net/check.sh`:
+a real swarm in an isolated network, the VPN dropping in the middle of a download, and a capture of all packets.
 
-## Verwendetes
-- Schrift: Inter (SIL Open Font License, `assets/Inter-LICENSE.txt`)
-- Flaggen: flag-icons (MIT, `assets/flag-icons-LICENSE.txt`)
-- IP-Adresse und Land fragt die App jede Minute bei Cloudflare ab, nur durch den Tunnel.
+## Credits
+- Font: Inter (SIL Open Font License, `assets/Inter-LICENSE.txt`)
+- Flags: flag-icons (MIT, `assets/flag-icons-LICENSE.txt`)
+- The app asks Cloudflare for the IP address and country every minute, only through the tunnel.

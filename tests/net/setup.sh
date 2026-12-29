@@ -1,5 +1,5 @@
 #!/bin/bash
-# Netz: app (10.0.0.2 = "echte IP") -- srv (VPN-Server, leitet auch ohne VPN weiter!) -- inet (Schwarm)
+# Network: app (10.0.0.2 = "real IP") -- srv (VPN server, forwards even without VPN!) -- inet (swarm)
 set -e; W=$1; mkdir -p "$W"
 for n in app srv inet; do ip netns del $n 2>/dev/null || true; ip netns add $n; ip -n $n link set lo up; done
 ip link add a0 netns app type veth peer name a1 netns srv; ip link add s0 netns srv type veth peer name s1 netns inet

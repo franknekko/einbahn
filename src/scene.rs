@@ -1,4 +1,4 @@
-//! Zustand und Bewegung der Sanduhr. Gezeichnet wird sie von der Grafikkarte (`sanduhr.wgsl`).
+//! State and motion of the hourglass. The graphics card draws it (`hourglass.wgsl`).
 use eframe::egui::{self, Color32, Pos2, Rect};
 use eframe::egui_wgpu::{self, CallbackResources, CallbackTrait, ScreenDescriptor, wgpu};
 use std::collections::VecDeque;
@@ -10,12 +10,12 @@ const SAMPLE: Duration = Duration::from_millis(500);
 const HEAD: usize = 28;
 const FLOATS: usize = HEAD + SAMPLES;
 
-/// Was die Sanduhr gerade zeigen soll.
+/// What the hourglass should show.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mood {
-    /// Nichts zu tun, wartet auf eine Datei.
+    /// Nothing to do, waiting for a file.
     Idle,
-    /// Lädt mit so vielen Byte pro Sekunde.
+    /// Loading at this many bytes per second.
     Loading(u64),
     Paused,
     Done,
@@ -52,11 +52,11 @@ fn profile(y: f32) -> f32 {
     0.035 + 0.50 * s
 }
 
-/// Höhe der Sandoberfläche über der Engstelle, wenn `part` des Sandes in der oberen Hälfte liegt,
-/// und in der unteren Hälfte, wenn `part` dort liegt. Gerechnet wird mit dem Volumen, nicht mit der Höhe.
+/// Height of the sand surface above the neck when `part` of the sand is in the upper half,
+/// and in the lower half when `part` is there. Based on volume, not on height.
 fn levels(top: f32, bottom: f32) -> (f32, f32) {
     const N: usize = 200;
-    const FULL: f32 = 0.80; // so viel vom Glas ist höchstens gefüllt
+    const FULL: f32 = 0.80; // at most this much of the glass is filled
     let slice = |i: usize| profile((i as f32 + 0.5) / N as f32).powi(2);
     let all: f32 = (0..N).map(slice).sum();
     let rise = |want: f32, order: &mut dyn Iterator<Item = usize>| {
@@ -73,7 +73,7 @@ fn levels(top: f32, bottom: f32) -> (f32, f32) {
     (rise(top.clamp(0.0, 1.0) * FULL * all, &mut (0..N)), -1.0 + rise(bottom.clamp(0.0, 1.0) * FULL * all, &mut (0..N).rev()))
 }
 
-/// Schwingt am Ende leicht über, wie ein echtes Glas, das man umdreht.
+/// Overshoots a little at the end, like a real glass being turned.
 fn swing(t: f32) -> f32 {
     let t = t - 1.0;
     1.0 + 2.1 * t * t * t + 1.1 * t * t
@@ -89,7 +89,7 @@ impl Scene {
         }
     }
 
-    /// Neue Lage übernehmen und alle Bewegungen um `dt` Sekunden weiterdrehen.
+    /// Take over the new state and advance all motion by `dt` seconds.
     pub fn update(&mut self, dt: f32, shown: Option<[u8; 20]>, part: f32, mood: Mood, hover: bool) {
         let dt = dt.min(0.1);
         if shown != self.shown {
@@ -144,7 +144,7 @@ impl Scene {
         ease(&mut self.top_speed, top, 2.0);
     }
 
-    /// Steht alles still, muss auch nicht ständig neu gezeichnet werden.
+    /// If everything is still, there is no need to redraw all the time.
     pub fn pause_between_frames(&self) -> Duration {
         let settling = self.flip < 1.0 || self.burst < 1.0 || self.wave < 1.0 || self.hover > 0.02 && self.hover < 0.98;
         Duration::from_millis(match self.mood {
@@ -155,15 +155,15 @@ impl Scene {
         })
     }
 
-    /// Durchschnitt der letzten Sekunden, damit die Restzeit nicht springt.
+    /// Average of the last seconds, so that the remaining time doesn't jump.
     pub fn calm_speed(&self) -> u64 {
         let last: Vec<f32> = self.speeds.iter().rev().take(20).copied().filter(|v| *v > 0.0).collect();
         (last.iter().sum::<f32>() / last.len().max(1) as f32) as u64
     }
 
-    /// Zeichnet Hintergrund, den Lichtring der VPN-Anzeige in `ring` und, falls `glass` gesetzt ist, die Sanduhr (Mitte und halbe Höhe).
+    /// Draws the background, the ring of light around the VPN status in `ring` and, if `glass` is set, the hourglass (centre and half height).
     pub fn paint_at(&self, p: &egui::Painter, at: egui::layers::ShapeIdx, rect: Rect, ring: Rect, glass: Option<(Pos2, f32)>) {
-        // Kopfüber liegt der Sand auf der anderen Seite. Beim Drehen wechselt er in der Mitte der Bewegung.
+        // Upside down, the sand lies on the other side. While turning it switches in the middle of the motion.
         let turn = PI * (1.0 - swing(self.flip));
         let upside_down = turn.cos() < 0.0;
         let (turn, part) = if upside_down { (turn - PI, 1.0 - self.part) } else { (turn, self.part) };
@@ -184,7 +184,7 @@ impl Scene {
             self.vpn, 0.0, 0.0, 0.0,
             self.tint[0], self.tint[1], self.tint[2], self.tint[3],
         ]);
-        // Zwischen zwei Messungen weich verschieben und über Nachbarn mitteln, damit die Linie fließt.
+        // Shift smoothly between two samples and average over neighbours, so that the line flows.
         let slide = (self.sampled.elapsed().as_secs_f32() / SAMPLE.as_secs_f32()).clamp(0.0, 1.0);
         let mut v: Vec<f32> = (0..SAMPLES).map(|i| self.speeds[i] + (self.speeds[i + 1] - self.speeds[i]) * slide).collect();
         for _ in 0..3 {
@@ -216,10 +216,10 @@ struct Gpu {
 
 impl Gpu {
     fn new(dev: &wgpu::Device, format: wgpu::TextureFormat) -> Gpu {
-        let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("Sanduhr"), source: wgpu::ShaderSource::Wgsl(include_str!("sanduhr.wgsl").into()) });
+        let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("hourglass"), source: wgpu::ShaderSource::Wgsl(include_str!("hourglass.wgsl").into()) });
         let buffer = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: (FLOATS * 4) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Sanduhr"),
+            label: Some("hourglass"),
             layout: None,
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(format.into())] }),

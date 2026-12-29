@@ -1,5 +1,5 @@
 #!/bin/bash
-# Baut dist/Einbahn.app auf dem Mac.
+# Builds dist/Einbahn.app on the Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo test --release --lib
@@ -16,12 +16,14 @@ cat > "$A/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>de</string></array>
 <key>CFBundleName</key><string>Einbahn</string>
 <key>CFBundleIdentifier</key><string>local.einbahn.app</string>
 <key>CFBundleExecutable</key><string>einbahn</string>
 <key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7.0</string>
+<key>CFBundleShortVersionString</key><string>0.8.0</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -29,4 +31,4 @@ cat > "$A/Contents/Info.plist" <<'P'
 </dict></plist>
 P
 codesign --force --deep --sign - "$A"
-echo "Fertig: $PWD/$A"
+echo "Done: $PWD/$A"

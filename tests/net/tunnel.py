@@ -1,4 +1,4 @@
-"""Winziger unverschlüsselter Tunnel (IP in UDP) als Ersatz-VPN für das Testnetz: tunnel.py <tun> <lokal> [<server>]"""
+"""Tiny unencrypted tunnel (IP in UDP) as a stand-in VPN for the test network: tunnel.py <tun> <local> [<server>]"""
 import fcntl, os, select, socket, struct, sys
 f = os.open("/dev/net/tun", os.O_RDWR); fcntl.ioctl(f, 0x400454CA, struct.pack("16sH", sys.argv[1].encode(), 0x1001))
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind((sys.argv[2], 51820))

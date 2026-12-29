@@ -1,9 +1,10 @@
-//! Erkennt den aktiven VPN-Tunnel des Systems und bindet jede Verbindung fest an ihn.
+//! Detects the active VPN tunnel of the system and binds every connection to it.
 //!
-//! Dies ist das einzige Modul, das echte Sockets öffnet. Jeder Socket wird an das Tunnel-Interface
-//! (macOS: IP_BOUND_IF) *und* an dessen IP-Adresse gebunden, bevor er benutzt wird. Verschwindet der
-//! Tunnel, kann ein solcher Socket nichts mehr senden; er weicht nie auf WLAN oder Kabel aus.
-//! Zusätzlich beendet `watch` dann alle laufenden Verbindungen.
+//! This is the only module that opens real sockets. Each socket is bound to the tunnel interface
+//! (macOS: IP_BOUND_IF) *and* to its IP address before it is used. If the tunnel disappears,
+//! such a socket can't send anything any more; it never falls back to Wi-Fi or cable.
+//! In addition, `watch` then ends all running connections.
+use crate::lang::t;
 use anyhow::{Context, Result, ensure};
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::{InterfaceFlags, if_nametoindex};
@@ -27,21 +28,21 @@ pub struct Interface {
     pub ip: Ipv4Addr,
 }
 
-/// Ein aktiver Tunnel. Wer ins Netz will, braucht dieses Objekt; es gibt keine Alternative ohne VPN.
+/// An active tunnel. Whoever wants network access needs this object; there is no way without a VPN.
 pub struct Tunnel {
     pub iface: Interface,
-    /// Wird ausgelöst, sobald der Tunnel weg ist oder gewechselt hat.
+    /// Triggered as soon as the tunnel is gone or has changed.
     pub gone: CancellationToken,
     pub(crate) dns_cache: Mutex<HashMap<String, (Ipv4Addr, Instant)>>,
 }
 
-/// Interface-Namen von VPN-Tunneln. `ppp` fehlt absichtlich: das kann auch ein normaler DSL-Anschluss sein.
+/// Interface names of VPN tunnels. `ppp` is left out on purpose: it can also be a normal DSL line.
 fn is_tunnel_name(name: &str) -> bool {
     let prefixes: &[&str] = if cfg!(target_os = "macos") { &["utun", "ipsec"] } else { &["tun", "wg"] };
     prefixes.iter().any(|p| name.strip_prefix(p).is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit())))
 }
 
-/// Welche lokale Adresse würde das System für dieses Ziel benutzen? Es wird dabei kein Paket gesendet.
+/// Which local address would the system use for this destination? No packet is sent.
 fn source_for(dest: Ipv4Addr) -> Option<Ipv4Addr> {
     let s = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     s.connect((dest, 53)).ok()?;
@@ -51,9 +52,9 @@ fn source_for(dest: Ipv4Addr) -> Option<Ipv4Addr> {
     }
 }
 
-/// Der VPN-Tunnel, durch den gerade der gesamte Internetverkehr läuft, falls es einen gibt.
+/// The VPN tunnel that currently carries all internet traffic, if there is one.
 pub fn detect() -> Option<Interface> {
-    // Beide Hälften des Adressraums prüfen, viele VPNs setzen 0.0.0.0/1 und 128.0.0.0/1 getrennt.
+    // Check both halves of the address space, many VPNs set 0.0.0.0/1 and 128.0.0.0/1 separately.
     let ip = source_for(Ipv4Addr::new(1, 1, 1, 1))?;
     if source_for(Ipv4Addr::new(193, 0, 14, 129))? != ip {
         return None;
@@ -61,14 +62,14 @@ pub fn detect() -> Option<Interface> {
     let mut hits = getifaddrs().ok()?.filter(|i| i.address.and_then(|a| a.as_sockaddr_in().map(|s| s.ip())) == Some(ip));
     let i = hits.next()?;
     if hits.next().is_some() {
-        return None; // dieselbe Adresse auf zwei Interfaces: nicht eindeutig, also lieber nicht starten
+        return None; // same address on two interfaces: ambiguous, so better not start
     }
     let ok = i.flags.contains(InterfaceFlags::IFF_UP | InterfaceFlags::IFF_POINTOPOINT) && is_tunnel_name(&i.interface_name);
     let index = if_nametoindex(i.interface_name.as_str()).ok()?;
     ok.then_some(Interface { name: i.interface_name, index, ip })
 }
 
-/// Beobachtet das System dauerhaft und meldet jeweils den aktuellen Tunnel.
+/// Watches the system all the time and reports the current tunnel.
 pub fn watch() -> watch::Receiver<Option<Arc<Tunnel>>> {
     let (tx, rx) = watch::channel(None::<Arc<Tunnel>>);
     tokio::spawn(async move {
@@ -93,7 +94,7 @@ pub fn watch() -> watch::Receiver<Option<Arc<Tunnel>>> {
 impl Tunnel {
     fn socket(&self, ty: Type, proto: Protocol) -> io::Result<Socket> {
         if self.gone.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::NotConnected, "VPN getrennt"));
+            return Err(io::Error::new(io::ErrorKind::NotConnected, t("VPN getrennt", "VPN disconnected")));
         }
         let s = Socket::new(Domain::IPV4, ty, Some(proto))?;
         let idx = NonZeroU32::new(self.iface.index).ok_or(io::ErrorKind::InvalidInput)?;
@@ -105,7 +106,7 @@ impl Tunnel {
             s.bind_device(Some(self.iface.name.as_bytes()))?;
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        compile_error!("Für dieses System fehlt die feste Bindung an den VPN-Tunnel");
+        compile_error!("Binding to the VPN tunnel is not implemented for this system");
         s.bind(&SocketAddr::from((self.iface.ip, 0)).into())?;
         s.set_nonblocking(true)?;
         Ok(s)
@@ -126,7 +127,7 @@ impl Tunnel {
 pub struct UdpSocket(tokio::net::UdpSocket);
 
 impl UdpSocket {
-    /// Verlorene Pakete sind bei UDP normal, die Aufrufer wiederholen selbst.
+    /// Lost packets are normal with UDP, the callers retry.
     pub async fn send_to(&self, data: &[u8], to: SocketAddrV4) {
         let _ = self.0.send_to(data, to).await;
     }
@@ -139,7 +140,7 @@ impl UdpSocket {
                     return Ok((buf, from));
                 }
                 Ok(_) => {}
-                // "Port nicht erreichbar" betrifft nur ein einzelnes Ziel.
+                // "Port unreachable" concerns only a single destination.
                 Err(e) if e.kind() == io::ErrorKind::ConnectionRefused || e.kind() == io::ErrorKind::ConnectionReset => {}
                 Err(e) => return Err(e),
             }
@@ -147,19 +148,19 @@ impl UdpSocket {
     }
 }
 
-/// Belegt für `einbahn-cli status`, dass die Bindung wirklich greift.
+/// Proves for `einbahn-cli status` that the binding really works.
 pub fn self_test(i: &Interface) -> Result<()> {
     let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     #[cfg(target_os = "macos")]
     {
         s.bind_device_by_index_v4(NonZeroU32::new(i.index))?;
-        let got = s.device_index_v4()?.context("keine Bindung")?.get();
-        ensure!(got == i.index, "Bindung an {} fehlgeschlagen", i.name);
+        let got = s.device_index_v4()?.context(t("keine Bindung", "not bound"))?.get();
+        ensure!(got == i.index, "binding to {} failed", i.name);
     }
     #[cfg(target_os = "linux")]
     {
         s.bind_device(Some(i.name.as_bytes()))?;
-        ensure!(s.device()?.context("keine Bindung")? == i.name.as_bytes(), "Bindung an {} fehlgeschlagen", i.name);
+        ensure!(s.device()?.context(t("keine Bindung", "not bound"))? == i.name.as_bytes(), "binding to {} failed", i.name);
     }
     Ok(())
 }

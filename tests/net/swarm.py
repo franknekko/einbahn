@@ -1,15 +1,15 @@
-"""Testschwarm: HTTP- und UDP-Tracker, ein Seeder und ein gieriger Leecher (libtorrent), der gern von uns laden würde."""
+"""Test swarm: HTTP and UDP tracker, a seeder and a greedy leecher (libtorrent) that would love to download from us."""
 import hashlib, http.server, json, os, socket, struct, sys, threading, time, urllib.parse
 import libtorrent as lt
 root, ip = sys.argv[1], "10.9.0.2"
-data = f"{root}/seed/Probe"; os.makedirs(data + "/unter", exist_ok=True)
-for n, s in [("a.bin", 60_000_001), ("unter/b.bin", 30_000_000), ("leer.txt", 0), ("c.txt", 777)]:
+data = f"{root}/seed/Demo"; os.makedirs(data + "/sub", exist_ok=True)
+for n, s in [("a.bin", 60_000_001), ("sub/b.bin", 30_000_000), ("empty.txt", 0), ("c.txt", 777)]:
     if not os.path.exists(f"{data}/{n}"): open(f"{data}/{n}", "wb").write(os.urandom(s))
 fs = lt.file_storage(); lt.add_files(fs, data)
 t = lt.create_torrent(fs, 256 * 1024, flags=lt.create_torrent.v1_only)
 t.add_tracker(f"http://{ip}:8000/announce"); t.add_tracker(f"udp://{ip}:8001")
 lt.set_piece_hashes(t, f"{root}/seed"); raw = lt.bencode(t.generate())
-open(f"{root}/probe.torrent", "wb").write(raw); ti = lt.torrent_info(lt.bdecode(raw))
+open(f"{root}/demo.torrent", "wb").write(raw); ti = lt.torrent_info(lt.bdecode(raw))
 log = []; PEERS = socket.inet_aton(ip) + struct.pack(">H", 7001) + socket.inet_aton(ip) + struct.pack(">H", 7002)
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -39,7 +39,7 @@ while True:
     for who, h in (("seeder", hs), ("leecher", hl)):
         for p in h.get_peer_info():
             if p.ip[0] != ip:
-                e = seen.setdefault(f"{who} sieht {p.ip[0]}", {"inhalte_von_uns": 0, "inhalte_an_uns": 0, "stuecke_angeboten": 0})
-                e["inhalte_von_uns"] = max(e["inhalte_von_uns"], p.payload_down_speed, p.total_download if p.total_download > 5000 else 0)
-                e["inhalte_an_uns"] = max(e["inhalte_an_uns"], p.total_upload); e["stuecke_angeboten"] = max(e["stuecke_angeboten"], sum(p.pieces))
-    json.dump({"peers": seen, "tracker": log}, open(f"{root}/bericht.json", "w"), indent=1); time.sleep(0.2)
+                e = seen.setdefault(f"{who} sees {p.ip[0]}", {"content_from_us": 0, "content_to_us": 0, "pieces_offered": 0})
+                e["content_from_us"] = max(e["content_from_us"], p.payload_down_speed, p.total_download if p.total_download > 5000 else 0)
+                e["content_to_us"] = max(e["content_to_us"], p.total_upload); e["pieces_offered"] = max(e["pieces_offered"], sum(p.pieces))
+    json.dump({"peers": seen, "tracker": log}, open(f"{root}/report.json", "w"), indent=1); time.sleep(0.2)

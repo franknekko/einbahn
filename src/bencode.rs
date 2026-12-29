@@ -1,3 +1,5 @@
+use crate::lang::t;
+use crate::tf;
 use anyhow::{Result, bail, ensure};
 use std::collections::BTreeMap;
 
@@ -67,14 +69,14 @@ pub fn bytes(b: impl AsRef<[u8]>) -> Value {
     Value::Bytes(b.as_ref().to_vec())
 }
 
-/// Liest einen Wert vom Anfang und gibt zusätzlich die Anzahl gelesener Bytes zurück.
+/// Reads one value from the start and also returns the number of bytes read.
 pub fn decode_prefix(data: &[u8]) -> Result<(Value, usize)> {
     let mut p = Parser { d: data, i: 0, info: None };
     let v = p.value(0)?;
     Ok((v, p.i))
 }
 
-/// Wie `decode_prefix`, liefert aber die rohen Bytes des obersten "info"-Dictionarys (für den Info-Hash).
+/// Like `decode_prefix`, but returns the raw bytes of the top-level "info" dictionary (for the info hash).
 pub fn decode_with_info(data: &[u8]) -> Result<(Value, Option<&[u8]>)> {
     let mut p = Parser { d: data, i: 0, info: None };
     let v = p.value(0)?;
@@ -89,24 +91,24 @@ struct Parser<'a> {
 
 impl Parser<'_> {
     fn peek(&self) -> Result<u8> {
-        self.d.get(self.i).copied().ok_or_else(|| anyhow::anyhow!("Bencode endet zu früh"))
+        self.d.get(self.i).copied().ok_or_else(|| anyhow::anyhow!(t("Bencode endet zu früh", "bencode ends too early")))
     }
     fn until(&mut self, end: u8) -> Result<&str> {
         let rest = &self.d[self.i..];
         let n = rest.iter().take(24).position(|c| *c == end);
-        let Some(n) = n else { bail!("ungültiges Bencode") };
+        let Some(n) = n else { bail!(t("ungültiges Bencode", "invalid bencode")) };
         self.i += n + 1;
         Ok(std::str::from_utf8(&rest[..n])?)
     }
     fn string(&mut self) -> Result<Vec<u8>> {
         let n: usize = self.until(b':')?.parse()?;
-        ensure!(n <= self.d.len() - self.i, "Bencode-String zu lang");
+        ensure!(n <= self.d.len() - self.i, t("Bencode-String zu lang", "bencode string too long"));
         let s = self.d[self.i..self.i + n].to_vec();
         self.i += n;
         Ok(s)
     }
     fn value(&mut self, depth: usize) -> Result<Value> {
-        ensure!(depth < 32, "Bencode zu tief verschachtelt");
+        ensure!(depth < 32, t("Bencode zu tief verschachtelt", "bencode nested too deeply"));
         Ok(match self.peek()? {
             b'i' => {
                 self.i += 1;
@@ -137,7 +139,7 @@ impl Parser<'_> {
                 Value::Dict(d)
             }
             b'0'..=b'9' => Value::Bytes(self.string()?),
-            c => bail!("unerwartetes Byte {c} im Bencode"),
+            c => bail!(tf!("unerwartetes Byte {c} im Bencode", "unexpected byte {c} in bencode")),
         })
     }
 }

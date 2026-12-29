@@ -1,3 +1,5 @@
+use crate::lang::t;
+use crate::tf;
 use crate::meta::{Meta, sha1};
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
@@ -15,23 +17,23 @@ pub struct Storage {
 }
 
 impl Storage {
-    /// Legt fehlende Dateien an, außer den abgewählten in `skip`. Der bool sagt, ob schon vorher etwas da war (dann lohnt eine Prüfung).
+    /// Creates missing files, except those in `skip`. The bool says if something was there before (then a check is worthwhile).
     pub fn open(dir: &Path, meta: Arc<Meta>, skip: HashSet<usize>) -> Result<(Storage, bool)> {
         let real = || meta.files.iter().enumerate().filter(|(i, f)| !f.pad && !skip.contains(i)).map(|(_, f)| f);
-        // Erst alles prüfen, dann anlegen: fremde Dateien mit gleichem Namen werden nie verändert.
+        // Check everything first, then create: other files with the same name are never changed.
         let mut existed = false;
         for f in real() {
             let p = dir.join(&f.path);
             if let Ok(m) = fs::metadata(&p) {
                 if !m.is_file() || m.len() != f.len {
-                    bail!("„{}“ gibt es im Zielordner schon mit anderer Größe", f.path.display());
+                    bail!(tf!("„{}“ gibt es im Zielordner schon mit anderer Größe", "“{}” already exists in the target folder with a different size", f.path.display()));
                 }
                 existed = true;
             }
         }
         for f in real() {
             let p = dir.join(&f.path);
-            fs::create_dir_all(p.parent().unwrap()).context("Zielordner kann nicht angelegt werden")?;
+            fs::create_dir_all(p.parent().unwrap()).context(t("Zielordner kann nicht angelegt werden", "Can't create the target folder"))?;
             if !p.exists() {
                 OpenOptions::new().write(true).create_new(true).open(&p)?.set_len(f.len)?;
             }
@@ -56,18 +58,18 @@ impl Storage {
         let _g = self.lock.lock();
         self.each(piece, |path, off, r| {
             let Some(path) = path else { return Ok(()) };
-            let mut f = OpenOptions::new().write(true).open(path).with_context(|| format!("{} fehlt", path.display()))?;
+            let mut f = OpenOptions::new().write(true).open(path).with_context(|| tf!("{} fehlt", "{} is missing", path.display()))?;
             f.seek(SeekFrom::Start(off))?;
             Ok(f.write_all(&data[r])?)
         })
     }
 
-    /// Prüft ein bereits gespeichertes Stück gegen seine Prüfsumme. Ragt es in eine abgewählte Datei,
-    /// fehlt dieser Teil auf der Platte, das Stück gilt dann als fehlend und wird neu geladen.
+    /// Checks a saved piece against its checksum. If it reaches into a deselected file,
+    /// that part is not on disk, so the piece counts as missing and is downloaded again.
     pub fn verify(&self, piece: u32) -> bool {
         let mut buf = vec![0; self.meta.piece_size(piece) as usize];
         self.each(piece, |path, off, r| {
-            let mut f = fs::File::open(path.context("abgewählt")?)?;
+            let mut f = fs::File::open(path.context(t("abgewählt", "not selected"))?)?;
             f.seek(SeekFrom::Start(off))?;
             Ok(f.read_exact(&mut buf[r])?)
         })
@@ -128,9 +130,9 @@ mod tests {
     fn never_touches_a_foreign_file() {
         let d = tmp("foreign");
         fs::create_dir_all(d.join("x")).unwrap();
-        fs::write(d.join("x/b"), b"wichtig").unwrap();
+        fs::write(d.join("x/b"), b"important").unwrap();
         assert!(Storage::open(&d, meta(), none()).is_err());
-        assert_eq!(fs::read(d.join("x/b")).unwrap(), b"wichtig");
+        assert_eq!(fs::read(d.join("x/b")).unwrap(), b"important");
         assert!(!d.join("x/a").exists());
         fs::remove_dir_all(d).unwrap();
     }

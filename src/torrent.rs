@@ -1,3 +1,4 @@
+use crate::lang::t;
 use crate::dht::Dht;
 use crate::engine::VpnRx;
 use crate::meta::{Hash, Meta, Source, sha1};
@@ -19,8 +20,8 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 const MAX_PEERS: usize = 80;
-/// Ein VPN ist oft schon sichtbar, bevor es wirklich Daten weiterleitet. So lange nach dem Verbinden
-/// werden Fehlversuche schnell wiederholt, bis die erste Antwort kommt.
+/// A VPN is often visible before it really forwards data. For this long after connecting,
+/// failed attempts are repeated quickly until the first answer arrives.
 const WARMUP: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,9 +42,9 @@ pub struct Block {
     pub len: u32,
 }
 
-/// Ein Stück, das gerade geladen wird.
+/// A piece that is being downloaded.
 struct Active {
-    /// Wie oft jeder Block gerade angefragt ist; `None`, wenn er da ist.
+    /// How often each block is currently requested; `None` once it has arrived.
     blocks: Vec<Option<u8>>,
     data: Vec<u8>,
     from: HashSet<SocketAddrV4>,
@@ -61,10 +62,10 @@ struct Known {
 #[derive(Default)]
 struct State {
     have: Vec<bool>,
-    /// Nur diese Stücke werden geladen.
+    /// Only these pieces are downloaded.
     want: Vec<bool>,
     want_bytes: u64,
-    /// Summe der gewählten Dateien.
+    /// Total size of the selected files.
     chosen_bytes: u64,
     avail: Vec<u16>,
     active: HashMap<u32, Active>,
@@ -81,17 +82,17 @@ pub struct Loaded {
 pub struct Torrent {
     pub info_hash: Hash,
     pub dir: PathBuf,
-    /// Abgewählte Dateien, als Position in `Meta::files`.
+    /// Deselected files, as positions in `Meta::files`.
     pub skip: HashSet<usize>,
     pub source: Mutex<Source>,
     pub phase: Mutex<Phase>,
     pub loaded: Mutex<Option<Arc<Loaded>>>,
     st: Mutex<State>,
-    /// Empfangene Inhalte und gesendete Steuerdaten (Anfragen usw.) in Byte.
+    /// Content received and control data sent (requests etc.) in bytes.
     pub downloaded: AtomicU64,
     pub control_sent: AtomicU64,
     pub speed: AtomicU64,
-    /// Seit wann der Tunnel genutzt wird; `None`, sobald etwas geantwortet hat.
+    /// Since when the tunnel has been in use; `None` once something has answered.
     warmup: Mutex<Option<Instant>>,
     changed: Notify,
     pub(crate) stop: Mutex<CancellationToken>,
@@ -134,7 +135,7 @@ impl Torrent {
     fn warming_up(&self) -> bool {
         self.warmup.lock().is_some_and(|t| t.elapsed() < WARMUP)
     }
-    /// Der Tunnel leitet nachweislich weiter: Fehlversuche von davor zählen nicht.
+    /// The tunnel is known to forward data: earlier failures don't count.
     pub fn network_works(&self) {
         if self.warmup.lock().take().is_some() {
             self.retry_now();
@@ -150,11 +151,11 @@ impl Torrent {
     pub fn connected(&self) -> usize {
         self.st.lock().peers.values().filter(|p| p.connected).count()
     }
-    /// (vorhanden, gesamt) in Byte der gewählten Dateien, inklusive angefangener Stücke.
+    /// (present, total) in bytes of the selected files, including pieces in progress.
     pub fn progress(&self) -> (u64, u64) {
         let s = self.st.lock();
         let part: u64 = s.active.values().map(|a| a.blocks.iter().filter(|b| b.is_none()).count() as u64 * BLOCK as u64).sum();
-        // Stücke am Rand enthalten auch Teile abgewählter Dateien, deshalb anteilig umrechnen.
+        // Pieces at the edges also hold parts of deselected files, so convert proportionally.
         let got = (s.have_bytes + part).min(s.want_bytes) as u128 * s.chosen_bytes as u128 / s.want_bytes.max(1) as u128;
         (got as u64, s.chosen_bytes)
     }
@@ -163,7 +164,7 @@ impl Torrent {
         !s.have.is_empty() && s.have.iter().zip(&s.want).all(|(h, w)| *h || !w)
     }
 
-    /// Läuft bis fertig, Fehler oder Abbruch. Überlebt VPN-Ausfälle, indem es auf den nächsten Tunnel wartet.
+    /// Runs until done, failed or cancelled. Survives VPN outages by waiting for the next tunnel.
     pub(crate) async fn run(self: Arc<Self>, mut vpn: VpnRx, dht: Arc<Dht>, cancel: CancellationToken) {
         let known = self.source.lock().meta.clone();
         if let Some(m) = known
@@ -183,7 +184,7 @@ impl Torrent {
                 },
             };
             let mut a = Announce { info_hash: self.info_hash, peer_id: peer_id(), downloaded: 0, left: 0, event: Event::Stopped, key: rand::random() };
-            // Fällt das VPN aus, wird `session` samt allen Verbindungen sofort verworfen.
+            // If the VPN drops, `session` is discarded at once with all its connections.
             let result = tokio::select! {
                 _ = tun.gone.cancelled() => continue,
                 _ = cancel.cancelled() => Ok(()),
@@ -217,7 +218,7 @@ impl Torrent {
 
     fn fail(&self, e: anyhow::Error, cancel: &CancellationToken) {
         self.speed.store(0, Relaxed);
-        // Beim nächsten Versuch werden die Dateien neu geöffnet und geprüft.
+        // The next attempt opens and checks the files again.
         *self.loaded.lock() = None;
         self.st.lock().active.clear();
         if !cancel.is_cancelled() {
@@ -227,11 +228,11 @@ impl Torrent {
 
     fn counts(&self) -> (u64, u64) {
         let (have, total) = self.progress();
-        // Ohne Metadaten ist die Größe unbekannt, dann eine beliebige Zahl größer null melden.
+        // Without metadata the size is unknown, so report any number above zero.
         (self.downloaded.load(Relaxed), if total == 0 { BLOCK as u64 } else { total - have })
     }
 
-    /// Öffnet die Dateien und prüft, was schon da ist.
+    /// Opens the files and checks what is already there.
     async fn load(self: Arc<Self>, meta: Meta, cancel: &CancellationToken) -> Result<()> {
         self.set_phase(Phase::Checking);
         let cancel = cancel.clone();
@@ -250,7 +251,7 @@ impl Torrent {
             if existed {
                 for i in (0..n).filter(|i| want[*i as usize]) {
                     if cancel.is_cancelled() {
-                        return Err(anyhow!("abgebrochen"));
+                        return Err(anyhow!(t("abgebrochen", "cancelled")));
                     }
                     if storage.verify(i) {
                         let mut s = self.st.lock();
@@ -266,11 +267,11 @@ impl Torrent {
     }
 
     async fn session(self: &Arc<Self>, tun: &Arc<Tunnel>, dht: &Arc<Dht>, id: Announce, cancel: &CancellationToken) -> Result<()> {
-        // Kurz warten, damit sich abgebrochene Verbindungen des alten Tunnels noch austragen.
+        // Wait briefly so that cancelled connections of the old tunnel can deregister.
         tokio::time::sleep(Duration::from_millis(200)).await;
         *self.warmup.lock() = Some(Instant::now());
         {
-            // Neue IP, neues Glück: Fehlversuche von vorher zählen nicht.
+            // New IP, new luck: earlier failures don't count.
             let mut s = self.st.lock();
             s.peers.retain(|_, p| !p.banned);
             s.peers.values_mut().for_each(|p| *p = Known::default());
@@ -285,7 +286,7 @@ impl Torrent {
         bg.spawn(self.clone().find_in_dht(tun.clone(), dht.clone()));
 
         let mut last = (Instant::now(), self.downloaded.load(Relaxed));
-        // Kommt länger nichts an (Serverwechsel im VPN, Ruhezustand), alle bekannten Teilnehmer neu versuchen.
+        // If nothing arrives for a while (server switch in the VPN, sleep), retry all known peers.
         let mut stalled = (Instant::now(), last.1);
         let mut patience = Duration::from_secs(30);
         loop {
@@ -430,7 +431,7 @@ impl Torrent {
         s.have.iter().zip(&s.want).enumerate().any(|(i, (h, w))| !h && *w && has(i as u32))
     }
 
-    /// Wählt bis zu `n` Blöcke: erst Angefangenes beenden, dann das seltenste Stück, am Schluss doppelt anfragen.
+    /// Picks up to `n` blocks: finish started pieces first, then the rarest piece, request twice at the end.
     pub fn pick(&self, meta: &Meta, has: impl Fn(u32) -> bool, mine: &HashSet<Block>, n: usize) -> Vec<Block> {
         let mut s = self.st.lock();
         let s = &mut *s;
@@ -491,14 +492,14 @@ impl Torrent {
         }
     }
 
-    /// Nimmt einen angefragten Block an. Ist das Stück komplett, wird es geprüft und gespeichert.
+    /// Takes a requested block. Once the piece is complete, it is checked and saved.
     pub fn on_block(self: &Arc<Self>, l: &Arc<Loaded>, b: Block, data: &[u8], from: SocketAddrV4, err: &tokio::sync::mpsc::Sender<anyhow::Error>) {
         self.downloaded.fetch_add(data.len() as u64, Relaxed);
         let mut s = self.st.lock();
         let Some(a) = s.active.get_mut(&b.piece) else { return };
         let slot = &mut a.blocks[(b.begin / BLOCK) as usize];
         if slot.take().is_none() {
-            return; // hatte schon jemand anderes geliefert
+            return; // someone else had already delivered it
         }
         a.data[b.begin as usize..][..data.len()].copy_from_slice(data);
         a.from.insert(from);
@@ -527,7 +528,7 @@ impl Torrent {
             }
             drop(s);
             if let Err(e) = written {
-                let _ = err.try_send(e.context("Speichern fehlgeschlagen"));
+                let _ = err.try_send(e.context(t("Speichern fehlgeschlagen", "Saving failed")));
             }
             me.changed.notify_one();
         });
@@ -538,7 +539,7 @@ impl Torrent {
     }
 }
 
-/// Zufällige Kennung, bei jedem Tunnel neu, damit sich Sitzungen nicht verknüpfen lassen.
+/// Random ID, new for every tunnel, so that sessions can't be linked.
 fn peer_id() -> Hash {
     let mut id: Hash = rand::random();
     id[..8].copy_from_slice(b"-EB0100-");
@@ -551,7 +552,7 @@ mod tests {
     fn torrent() -> (Torrent, Meta) {
         let raw = b"d6:lengthi40000e4:name1:a12:piece lengthi32768e6:pieces40:aaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbe";
         let meta = Meta::from_info(raw).unwrap();
-        let t = Torrent::new(Source { info_hash: [0; 20], name: "a".into(), trackers: vec![], meta: Some(meta.clone()) }, "/nirgends".into(), HashSet::new());
+        let t = Torrent::new(Source { info_hash: [0; 20], name: "a".into(), trackers: vec![], meta: Some(meta.clone()) }, "/nowhere".into(), HashSet::new());
         *t.st.lock() = State { have: vec![false; 2], want: vec![true; 2], avail: vec![5, 1], ..Default::default() };
         (t, meta)
     }
@@ -563,7 +564,7 @@ mod tests {
         let rest = t.pick(&m, |_| true, &HashSet::new(), 10);
         assert_eq!(rest.len(), 2);
         assert!(rest.iter().all(|b| b.piece == 0));
-        assert_eq!(t.pick(&m, |_| true, &HashSet::new(), 10).len(), 3); // Endspiel
+        assert_eq!(t.pick(&m, |_| true, &HashSet::new(), 10).len(), 3); // endgame
         assert!(t.pick(&m, |_| true, &rest.iter().copied().collect(), 10).is_empty());
     }
     #[test]

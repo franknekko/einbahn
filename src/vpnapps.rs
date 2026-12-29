@@ -1,13 +1,13 @@
-//! Sucht installierte VPN-Apps, damit der Knopf im Lichtring die richtige öffnet.
+//! Finds installed VPN apps, so that the button in the ring opens the right one.
 use std::path::{Path, PathBuf};
 
-/// Bekannte VPN-Apps, die kein „VPN“ im Namen haben. Alle anderen erkennt man am Namen.
+/// Known VPN apps without "VPN" in their name. All others are recognised by name.
 const OTHERS: &[&str] = &["surfshark", "private internet access", "windscribe", "tunnelbear", "hotspot shield", "wireguard", "tunnelblick", "viscosity"];
 
-/// VPN-Bereich der Systemeinstellungen.
+/// VPN pane of the system settings.
 pub const SETTINGS: &str = "x-apple.systempreferences:com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension";
 
-/// Name und Ort der installierten VPN-Apps, nach Namen sortiert.
+/// Name and location of the installed VPN apps, sorted by name.
 pub fn installed() -> Vec<(String, PathBuf)> {
     let home = dirs::home_dir().map(|h| h.join("Applications"));
     find([Some(PathBuf::from("/Applications")), home].into_iter().flatten())
@@ -17,7 +17,7 @@ fn find(dirs: impl Iterator<Item = PathBuf>) -> Vec<(String, PathBuf)> {
     let mut found = vec![];
     for dir in dirs {
         for p in list(&dir) {
-            // Manche Apps liegen in einem eigenen Ordner, etwa bei Setapp.
+            // Some apps live in a folder of their own, for example with Setapp.
             if is_app(&p) { found.push(p) } else { found.extend(list(&p).into_iter().filter(|p| is_app(p))) }
         }
     }
@@ -49,7 +49,7 @@ mod tests {
         for a in ["NordVPN.app/Contents", "Safari.app", "Setapp/ClearVPN.app", "Uninstall NordVPN.app", "Surfshark.app", "Mail.app/MailVPN.app"] {
             std::fs::create_dir_all(d.join(a)).unwrap();
         }
-        let names: Vec<_> = find([d.clone(), d.join("fehlt")].into_iter()).into_iter().map(|a| a.0).collect();
+        let names: Vec<_> = find([d.clone(), d.join("missing")].into_iter()).into_iter().map(|a| a.0).collect();
         std::fs::remove_dir_all(&d).unwrap();
         assert_eq!(names, ["ClearVPN", "NordVPN", "Surfshark"]);
     }

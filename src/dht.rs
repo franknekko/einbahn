@@ -1,4 +1,4 @@
-//! Sucht Teilnehmer im verteilten Verzeichnis (BEP 5). Nur fragend: wir antworten nie und tragen uns nicht ein.
+//! Looks for peers in the distributed directory (BEP 5). Ask only: we never answer and never register ourselves.
 use crate::bencode::{self, Value};
 use crate::meta::Hash;
 use crate::net::resolve;
@@ -18,7 +18,7 @@ const BOOTSTRAP: [(&str, u16); 4] =
 pub struct Dht {
     id: Hash,
     known: Mutex<Vec<SocketAddrV4>>,
-    /// Zusätzliche Einstiegspunkte (für Tests).
+    /// Extra entry points (for tests).
     pub extra: Vec<SocketAddrV4>,
 }
 
@@ -32,7 +32,7 @@ impl Dht {
     }
 
     pub async fn lookup(&self, tun: &Arc<Tunnel>, target: &Hash, mut found: impl FnMut(Vec<SocketAddrV4>)) -> Result<()> {
-        // Unbekannte Knoten-IDs gelten als "nah", damit Einstiegspunkte zuerst befragt werden.
+        // Unknown node IDs count as "near" so that entry points are asked first.
         let mut todo: Vec<(Hash, SocketAddrV4)> = self.known.lock().iter().chain(&self.extra).map(|a| ([0; 20], *a)).collect();
         if todo.len() < 8 {
             let names = BOOTSTRAP.map(|(h, p)| async move { resolve(tun, h).await.ok().map(|ip| SocketAddrV4::new(ip, p)) });
@@ -49,12 +49,12 @@ impl Dht {
         let end = Instant::now() + Duration::from_secs(40);
         loop {
             flight.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(3));
-            todo.sort_unstable_by(|a, b| b.0.cmp(&a.0)); // nächster Knoten am Ende
+            todo.sort_unstable_by(|a, b| b.0.cmp(&a.0)); // closest node last
             good.sort_unstable();
             while flight.len() < 12 && queries < 300 {
                 let Some((dist, addr)) = todo.pop() else { break };
                 if good.len() >= 16 && dist > good[15].0 {
-                    todo.clear(); // näher kommen wir nicht mehr heran
+                    todo.clear(); // we can't get any closer
                     break;
                 }
                 tx = tx.wrapping_add(1);
@@ -64,7 +64,7 @@ impl Dht {
                 let q = bencode::dict([
                     ("a", a),
                     ("q", bencode::bytes("get_peers")),
-                    ("ro", Value::Int(1)), // nur lesend (BEP 43)
+                    ("ro", Value::Int(1)), // read-only (BEP 43)
                     ("t", bencode::bytes(tx.to_be_bytes())),
                     ("y", bencode::bytes("q")),
                 ]);

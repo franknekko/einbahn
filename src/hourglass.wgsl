@@ -1,12 +1,12 @@
-// Hintergrund und Sanduhr. Alles wird pro Bildpunkt berechnet, es gibt keine Bilder.
+// Background and hourglass. Everything is computed per pixel, there are no images.
 struct U {
-    size: vec2f, time: f32, flow: f32,       // flow läuft nur, wenn Sand fließt
-    center: vec2f, scale: f32, angle: f32,   // scale = halbe Höhe in Punkten, 0 = keine Sanduhr
+    size: vec2f, time: f32, flow: f32,       // flow only runs while sand flows
+    center: vec2f, scale: f32, angle: f32,   // scale = half height in points, 0 = no hourglass
     top: f32, bottom: f32, stream: f32, hover: f32,
     burst: f32, wave: f32, line: f32, still: f32,
-    ring: vec4f,                             // Mitte und halbe Größe der VPN-Anzeige
-    vpn: vec4f,                              // 0 = rot, 1 = grün
-    tint: vec4f,                             // a = Stärke der Einfärbung
+    ring: vec4f,                             // centre and half size of the VPN status
+    vpn: vec4f,                              // 0 = red, 1 = green
+    tint: vec4f,                             // a = strength of the tint
     speed: array<vec4f, 16>,
 };
 @group(0) @binding(0) var<uniform> u: U;
@@ -53,7 +53,7 @@ fn space(p: vec2f) -> vec3f {
     return c;
 }
 
-// Halbe Breite des Glases auf Höhe y. Muss zu `profile` in szene.rs passen.
+// Half width of the glass at height y. Must match `profile` in scene.rs.
 fn prof(y: f32) -> f32 {
     let a = abs(y); var s: f32;
     if (a < 0.55) { let t = a / 0.55; s = t * t * (3.0 - 2.0 * t); }
@@ -77,7 +77,7 @@ fn sand(q: vec2f) -> vec3f {
     var c = mix(VIOLET * 0.42, BLUE * 0.85, smoothstep(0.30, 0.66, n));
     c = mix(c, PINK * 0.95, smoothstep(0.36, 0.68, w.x) * 0.9);
     c = mix(c, PEACH, smoothstep(0.48, 0.74, w.y) * 0.8);
-    // Lichtfäden, die durch den Sand ziehen
+    // Threads of light drifting through the sand
     let r = 1.0 - abs(2.0 * fbm(q * 3.0 + w * 1.6 - vec2f(t * 1.7, t)) - 1.0);
     c += vec3f(0.65, 0.88, 1.0) * pow(r, 14.0) * 0.75;
     c += vec3f(1.0) * (stars(q * 22.0 + vec2f(0.0, t * 6.0), 0.30) * 0.9 + stars(q * 44.0 + vec2f(t * 5.0, 0.0), 0.22) * 0.5);
@@ -96,7 +96,7 @@ fn curve(q: vec2f, lo: f32, hi: f32) -> vec3f {
     return (vec3f(1.0) * 1.3 * smoothstep(0.016, 0.005, d) + vec3f(0.55, 0.9, 1.0) * (exp(-d * 20.0) * (0.75 + 1.3 * comet) + below * 0.22)) * k;
 }
 
-// VPN-Anzeige: Umlaufbahn aus Licht um den Text, darin ein farbiger Nebel. Ergebnis: Licht und Deckkraft.
+// VPN status: an orbit of light around the text, filled with coloured mist. Result: light and opacity.
 fn orbit(p: vec2f) -> vec4f {
     let c = mix(vec3f(1.0, 0.07, 0.13), vec3f(0.10, 1.0, 0.52), u.vpn.x);
     let pulse = mix(0.80 + 0.20 * sin(u.time * 3.2), 1.0, u.vpn.x);
@@ -107,7 +107,7 @@ fn orbit(p: vec2f) -> vec4f {
         let q = vec2f(co * o.x + s * o.y, -s * o.x + co * o.y);
         let half = u.ring.zw * vec2f(1.0 + 0.03 * k, 1.0 - 0.10 * k);
         let e = q / half; let r = max(length(e), 0.001);
-        let d = r * (r - 1.0) / max(length(e / half), 0.0001); // Abstand zur Bahn in Punkten
+        let d = r * (r - 1.0) / max(length(e / half), 0.0001); // distance to the orbit in points
         let turn = atan2(e.y, e.x) - u.time * (0.55 - 1.0 * k);
         let comet = pow(0.5 + 0.5 * cos(turn), 26.0) + 0.7 * pow(0.5 - 0.5 * cos(turn), 60.0);
         let weight = mix(1.0, 0.35, k);
@@ -121,7 +121,7 @@ fn orbit(p: vec2f) -> vec4f {
             cover = m * 0.75;
         }
     }
-    // Lichtkegel nach unten zur Sanduhr
+    // Cone of light down to the hourglass
     let down = o.y - u.ring.w;
     light += c * smoothstep(0.0, 6.0, down) * exp(-max(down, 0.0) / 34.0) * exp(-pow(o.x / (90.0 + down * 0.7), 2.0)) * 0.26 * pulse;
     return vec4f(light, cover);
@@ -138,10 +138,10 @@ fn orbit(p: vec2f) -> vec4f {
         let q = vec2f(c * o.x + s * o.y, -s * o.x + c * o.y);
         let px = 1.2 / u.scale;
         let d = glass(q);
-        var hg = vec3f(0.0); // Licht der Sanduhr, additiv
-        var body = 0.0;      // wie stark der Hintergrund verdeckt ist
+        var hg = vec3f(0.0); // light of the hourglass, additive
+        var body = 0.0;      // how much the background is covered
 
-        // Schein nach außen und auf den Boden
+        // Glow outwards and onto the floor
         let halo = exp(-max(length(o * vec2f(1.25, 0.8)) - 0.25, 0.0) * 3.2);
         let drift = 0.5 + 0.5 * sin(o.y * 1.6 + u.time * 0.35);
         hg += mix(VIOLET, mix(BLUE, PINK, drift), 0.6) * halo * (0.20 + 0.16 * u.hover + 0.10 * u.stream);
@@ -164,11 +164,11 @@ fn orbit(p: vec2f) -> vec4f {
             m *= inner;
             if (m > 0.0) {
                 var sc = sand(q) * (0.42 + 0.72 * round);
-                sc += vec3f(0.8, 0.92, 1.0) * exp(-max(edge, 0.0) * 34.0) * 0.55; // leuchtende Oberfläche
+                sc += vec3f(0.8, 0.92, 1.0) * exp(-max(edge, 0.0) * 34.0) * 0.55; // glowing surface
                 if (q.y < 0.0) { sc += curve(q, -0.93, u.bottom); } else { sc += curve(q, 0.20, u.top); }
                 hg = mix(hg, sc, m); body = max(body, m);
             }
-            // Strahl aus Lichtkörnern und kleine Spritzer beim Auftreffen
+            // Stream of light grains and small splashes where it lands
             if (u.stream > 0.0 && q.y < min(u.top, 0.08) && q.y > ys_bot) {
                 let wd = 0.006 + 0.010 * u.stream + 0.004 * sin(q.y * 9.0 - u.flow * 5.0);
                 let g = 0.55 + 0.9 * hash(vec2f(floor(q.x * 260.0), floor((q.y + u.flow * 0.9) * 90.0)));
@@ -182,11 +182,11 @@ fn orbit(p: vec2f) -> vec4f {
                     hg += mix(PEACH, BLUE, hash(vec2f(k, 5.0))) * exp(-length(q - at) * 95.0) * (1.0 - life) * 1.6 * u.stream * inner;
                 }
             }
-            // Schwebender Staub im leeren Teil
+            // Floating dust in the empty part
             hg += vec3f(0.6, 0.75, 1.0) * stars(q * 13.0 + vec2f(sin(u.time * 0.2), u.time * 0.10), 0.18) * 0.35 * inner * (1.0 - m);
         }
 
-        // Glas: schillernder Rand, Glanzlichter
+        // Glass: shimmering edge, highlights
         let hue = 0.5 + 0.5 * sin(q.y * 2.6 + q.x * 2.0 + u.time * 0.4);
         let iris = mix(mix(BLUE, VIOLET, hue), PINK, smoothstep(0.55, 1.0, hue));
         let inside = step(d, 0.0);
@@ -197,23 +197,23 @@ fn orbit(p: vec2f) -> vec4f {
         hg += vec3f(1.0) * inside * shine * (smoothstep(-0.05, -0.30, o.x) * smoothstep(0.28, 0.42, abs(o.y)) * smoothstep(0.86, 0.66, abs(o.y)) * 0.55
             + smoothstep(0.12, 0.34, o.x) * smoothstep(0.44, 0.50, abs(o.y)) * smoothstep(0.66, 0.58, abs(o.y)) * 0.22);
 
-        // Fassung oben und unten: zwei Lichtscheiben
+        // Caps above and below: two discs of light
         let e = vec2f(max(abs(q.x) - 0.33, 0.0), abs(q.y) - 1.035);
         let ring = length(e) - 0.017;
         hg = mix(hg, mix(iris, vec3f(1.0), 0.45) * 0.95, smoothstep(px, -px, ring));
         body = max(body, smoothstep(px, -px, ring));
         hg += iris * exp(-max(ring, 0.0) * 24.0) * 0.38;
 
-        // VPN verbunden: Lichtwelle läuft einmal hoch
+        // VPN connected: a wave of light rises once
         if (u.wave >= 0.0) {
             let y = mix(-1.5, 1.5, u.wave);
             hg += vec3f(0.45, 1.0, 0.75) * exp(-pow((o.y - y) * 6.0, 2.0)) * (exp(-abs(d) * 14.0) * 1.3 + 0.10 * exp(-abs(o.x) * 2.0)) * (1.0 - u.wave * 0.4);
         }
-        // Einfärben: rot ohne VPN, grün wenn fertig, grau bei Pause
+        // Tint: red without VPN, green when done, grey while paused
         let lum = dot(hg, vec3f(0.35, 0.45, 0.20));
         hg = mix(hg, u.tint.rgb * lum * 1.7, u.tint.a);
 
-        // Fertig: Ring und Funken
+        // Done: ring and sparks
         if (u.burst >= 0.0) {
             let b = u.burst; let r = length(o); let fade = pow(1.0 - b, 1.6);
             hg += mix(vec3f(0.4, 1.0, 0.75), BLUE, b) * exp(-pow((r - b * 2.3) * 17.0, 2.0)) * fade;
@@ -225,7 +225,7 @@ fn orbit(p: vec2f) -> vec4f {
         }
         col = col * (1.0 - body) + hg;
     }
-    // Sanftes Abdunkeln zum Weißpunkt und Rauschen gegen Farbstufen
+    // Soft roll-off to white and noise against banding
     col = 1.0 - exp(-col * 1.25);
     return vec4f(col + (hash(v.pos.xy) - 0.5) / 255.0, 1.0);
 }
